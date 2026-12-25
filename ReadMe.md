@@ -1,10 +1,10 @@
 # kilmepls draws :3
 
-a simple, lightweight drawing app built in a single index.html file. just open it in your browser and start drawing, no installs or servers needed.
+A simple, lightweight drawing app built in a single index.html file. just open it in your browser and start drawing, no installs or servers needed.
 
-what it has
+What it has?
 
-layers — add, delete, rename (double-click the layer name text), hide/show, and drag them around to reorder
+layers — add, delete, rename (click or double-click the layer name text), hide/show, and drag them around to reorder
 
 tabs — draw on multiple canvases at once and double-click tabs to rename them
 
@@ -22,11 +22,11 @@ click-to-edit numbers — click the size, opacity, zoom, or hex color values to 
 
 colors — 12 preset swatches ordered from black to white, plus pickers for your brush and background color (or remove the bg for transparency)
 
-saving — export as .png with whatever name you want, or save/load .kilmepls files to keep all your layers. it even warns you if you have unsaved changes
+saving — export as .png with whatever name you want, or save/load .kilmepls files to keep all your layers, images, and text. closing a tab with any drawings, text, or images pops up a confirmation warning so you don't accidentally lose your work
 
 undo/redo & zoom — up to 120 undo steps per tab and 25% to 400% zoom
 
-how to use it
+How to use it?
 
 just double-click index.html to open it in any browser.
 
@@ -42,17 +42,19 @@ G - Fill Bucket
 
 I - Color Picker
 
+M - Cut & Move (Area)
+
+V - Move Whole Layer
+
 L - Line
 
 R - Rectangle
 
 C - Circle
 
-S - Cut & Move (Area)
+T - Triangle
 
-V - Move Whole Layer
-
-T - Add Text
+S - Star
 
 Ctrl + Z - Undo
 
@@ -68,10 +70,10 @@ Enter - Stamp Placed Image
 
 Esc - Unselect / Stamp Placed Image or Selection (exits crop mode first)
 
-Delete / Backspace - Delete Selection
+Delete / Backspace - Delete Selection or Selected Image/Text
 
 files
 
-index.html — the entire app (HTML, CSS, JS)
+index.html — the entire web (HTML)
 
 README.md — this file
