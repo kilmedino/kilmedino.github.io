@@ -162,7 +162,7 @@
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: flex-end;
-      padding: 0 10px 0 0;
+      padding: 0 10px 0 68px;
       gap: 6px;
       overflow-x: auto;
       flex-shrink: 0;
@@ -1301,6 +1301,7 @@
     let lastX = 0;
     let lastY = 0;
     let snapshotBeforeAction = null;
+    let moveLayerStampedOrigins = null;
     let currentStrokePoints = [];
     let lastMidX = 0;
     let lastMidY = 0;
@@ -1315,6 +1316,7 @@
 
     // Floating Image / Text Placement, Rotation & Crop state
     let placedImage = null;
+    let clipboardItem = null;
     let imageDragMode = null;
     let imageDragStart = { mx: 0, my: 0, x: 0, y: 0, w: 0, h: 0, angle: 0 };
     let isCroppingImage = false;
@@ -1325,6 +1327,8 @@
     let activeCropCorner = -1;
     let editingTextMode = false;
     let stampedImages = [];
+    let activeStrokeTargetLayerId = null;
+    let strokeOverlayCanvas = null;
     let imageHistory = [];
     let imageHistoryIndex = -1;
     const HANDLE_SIZE = 12;
@@ -1410,7 +1414,7 @@
     }
 
     // Tabs state
-    const MAX_HISTORY = 120;
+    const MAX_HISTORY = 500;
     let tabs = [];
     let activeTabId = null;
 
@@ -1470,6 +1474,8 @@
 
       const loadedImg = new Image();
       loadedImg.onload = () => {
+        renderComposite();
+
         const origData = item.original || {
           src: item.src,
           w: item.w,
@@ -1489,7 +1495,7 @@
           fontSize: item.fontSize || 42,
           color: item.color || color,
           opacity: item.opacity ?? opacity,
-          layerBackupDataUrl: item.layerBackupDataUrl || null,
+          layerBackupDataUrl: null,
           original: origData
         };
         isCroppingImage = false;
@@ -1511,21 +1517,51 @@
           resetImageHistory();
         }
 
-        if (item.layerBackupDataUrl) {
-          const lCtx = getActiveCtx();
-          const backupImg = new Image();
-          backupImg.onload = () => {
-            lCtx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
-            lCtx.drawImage(backupImg, 0, 0);
-            renderComposite();
-            drawPlacedImageOverlay();
-          };
-          backupImg.src = item.layerBackupDataUrl;
-        } else {
-          drawPlacedImageOverlay();
-        }
+        drawPlacedImageOverlay();
       };
       loadedImg.src = item.src;
+    }
+
+    // Helper: merge a finished drawing canvas onto any stamped images on the same layer
+    // that intersect the stroke, so paintings on top of an image stick to that image.
+    function bakeStrokeIntoStampedImages(strokeCanvas, layerId) {
+      const sW = strokeCanvas.width;
+      const sH = strokeCanvas.height;
+      const activeLayer = layers.find(l => l.id === layerId);
+      const lCtx = activeLayer ? activeLayer.canvas.getContext('2d', { willReadFrequently: true }) : null;
+      let anyUpdated = false;
+
+      for (let i = stampedImages.length - 1; i >= 0; i--) {
+        const item = stampedImages[i];
+        if (item.layerId && item.layerId !== layerId) continue;
+
+        const out = document.createElement('canvas');
+        out.width = Math.max(1, Math.round(item.w));
+        out.height = Math.max(1, Math.round(item.h));
+        const outCtx = out.getContext('2d');
+
+        // Draw existing item image (unrotated, unflipped in its own local space)
+        const baseImg = new Image();
+        baseImg.src = item.src;
+        if (!baseImg.complete || baseImg.naturalWidth === 0) continue;
+
+        outCtx.drawImage(baseImg, 0, 0, out.width, out.height);
+
+        // Project the strokeCanvas into the item's local coordinate space and clip to its bounds
+        outCtx.save();
+        outCtx.translate(out.width / 2, out.height / 2);
+        outCtx.scale(item.flipH || 1, item.flipV || 1);
+        outCtx.rotate(-(item.angle || 0));
+        outCtx.translate(-(item.x + item.w / 2), -(item.y + item.h / 2));
+        outCtx.drawImage(strokeCanvas, 0, 0, sW, sH);
+        outCtx.restore();
+
+        // Save updated image with the drawings baked on top (preserve original for manual Restore button)
+        item.src = out.toDataURL('image/png');
+        anyUpdated = true;
+      }
+
+      return anyUpdated;
     }
 
     // Double-click handler: Move Whole Layer (V) re-opens any stamped image/text
@@ -1648,8 +1684,32 @@
         ctx.fillRect(0, 0, mainCanvas.width, mainCanvas.height);
       }
       for (let i = 0; i < layers.length; i++) {
-        if (layers[i].visible) {
-          ctx.drawImage(layers[i].canvas, 0, 0);
+        const layer = layers[i];
+        if (!layer.visible) continue;
+        // 1. Draw the layer's freehand drawings first
+        ctx.drawImage(layer.canvas, 0, 0);
+        // 2. Draw all independent stamped images/texts belonging to this layer on top
+        for (let j = 0; j < stampedImages.length; j++) {
+          const item = stampedImages[j];
+          if (item.layerId && item.layerId !== layer.id) continue;
+          if (!item._imgEl || item._imgSrc !== item.src) {
+            item._imgEl = new Image();
+            item._imgSrc = item.src;
+            item._imgEl.onload = () => renderComposite();
+            item._imgEl.src = item.src;
+          }
+          if (item._imgEl.complete && item._imgEl.naturalWidth > 0) {
+            ctx.save();
+            ctx.translate(item.x + item.w / 2, item.y + item.h / 2);
+            ctx.rotate(item.angle || 0);
+            ctx.scale(item.flipH || 1, item.flipV || 1);
+            ctx.drawImage(item._imgEl, -item.w / 2, -item.h / 2, item.w, item.h);
+            ctx.restore();
+          }
+        }
+        // 3. Draw the live in-progress stroke on top of this layer's images so there's zero delay
+        if (strokeOverlayCanvas && activeStrokeTargetLayerId === layer.id) {
+          ctx.drawImage(strokeOverlayCanvas, 0, 0);
         }
       }
     }
@@ -1889,13 +1949,24 @@
           input.focus();
           input.select();
           const finish = () => {
+            if (finished) return;
+            finished = true;
             tab.name = input.value.trim() || tab.name;
             renderTabs();
           };
+          let finished = false;
           input.addEventListener('blur', finish);
           input.addEventListener('keydown', (ev) => {
-            if (ev.key === 'Enter') finish();
-            if (ev.key === 'Escape') renderTabs();
+            if (ev.key === 'Enter') {
+              ev.preventDefault();
+              finish();
+            }
+            if (ev.key === 'Escape') {
+              ev.preventDefault();
+              if (finished) return;
+              finished = true;
+              renderTabs();
+            }
           });
         });
         el.appendChild(nameSpan);
@@ -2607,20 +2678,10 @@
       if (!placedImage) return;
       const { img, x, y, w, h, angle = 0, flipH = 1, flipV = 1 } = placedImage;
       const activeLayer = getActiveLayer();
-      const lCtx = getActiveCtx();
-
-      const layerBackupDataUrl = placedImage.layerBackupDataUrl || (activeLayer ? activeLayer.canvas.toDataURL('image/png') : null);
-
-      lCtx.save();
-      lCtx.translate(x + w / 2, y + h / 2);
-      lCtx.rotate(angle);
-      lCtx.scale(flipH, flipV);
-      lCtx.drawImage(img, -w / 2, -h / 2, w, h);
-      lCtx.restore();
 
       stampedImages.push({
         layerId: activeLayer ? activeLayer.id : null,
-        layerBackupDataUrl,
+        layerBackupDataUrl: null,
         src: img.src,
         x, y, w, h, angle, flipH, flipV,
         isText: !!placedImage.isText,
@@ -2877,6 +2938,7 @@
       imageFileInput.addEventListener('change', (e) => {
         const file = e.target.files[0];
         if (!file) return;
+        if (placedImage) commitPlacedImage(true);
         const reader = new FileReader();
         reader.onload = (ev) => {
           const img = new Image();
@@ -2939,6 +3001,7 @@
       confirmTextBtn.addEventListener('click', () => {
         const text = textModalInput ? textModalInput.value.trim() : '';
         if (!text) return closeTextModal();
+        if (!editingTextMode && placedImage) commitPlacedImage(true);
         const fontSize = Math.max(8, Math.min(200, parseInt(textSizeInput?.value, 10) || 42));
         const tc = document.createElement('canvas');
         const tCtx = tc.getContext('2d');
@@ -3126,6 +3189,9 @@
           snapshotBeforeAction.width = mainCanvas.width;
           snapshotBeforeAction.height = mainCanvas.height;
           snapshotBeforeAction.getContext('2d').drawImage(activeLayer.canvas, 0, 0);
+          moveLayerStampedOrigins = stampedImages
+            .filter(item => !item.layerId || item.layerId === activeLayer.id)
+            .map(item => ({ item, x: item.x, y: item.y }));
         }
         isDrawing = true;
         mainCanvas.setPointerCapture(e.pointerId);
@@ -3160,6 +3226,29 @@
         lastMidY = y;
         lastX = x;
         lastY = y;
+        activeStrokeTargetLayerId = activeLayerId;
+        // Record brush/pencil strokes on a live overlay canvas so you see them immediately
+        // on top of images without touching or erasing anything underneath.
+        if (currentTool !== 'eraser' && stampedImages.some(it => !it.layerId || it.layerId === activeLayerId)) {
+          strokeOverlayCanvas = document.createElement('canvas');
+          strokeOverlayCanvas.width = mainCanvas.width;
+          strokeOverlayCanvas.height = mainCanvas.height;
+          const sCtx = strokeOverlayCanvas.getContext('2d');
+          sCtx.fillStyle = color;
+          sCtx.globalAlpha = opacity;
+          if (currentTool === 'pencil') {
+            const s = Math.max(1, Math.round(brushSize));
+            sCtx.fillRect(Math.round(x - s / 2), Math.round(y - s / 2), s, s);
+          } else {
+            sCtx.beginPath();
+            sCtx.arc(x, y, Math.max(0.5, brushSize / 2), 0, Math.PI * 2);
+            sCtx.fill();
+          }
+          renderComposite();
+          return;
+        } else {
+          strokeOverlayCanvas = null;
+        }
         if (currentTool === 'pencil') {
           const s = Math.max(1, Math.round(brushSize));
           lCtx.save();
@@ -3300,9 +3389,17 @@
 
       // Move Whole Layer
       if (currentTool === 'moveLayer' && snapshotBeforeAction) {
+        const dx = x - startX;
+        const dy = y - startY;
         const lCtx = getActiveCtx();
         lCtx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
-        lCtx.drawImage(snapshotBeforeAction, x - startX, y - startY);
+        lCtx.drawImage(snapshotBeforeAction, dx, dy);
+        if (moveLayerStampedOrigins) {
+          moveLayerStampedOrigins.forEach(({ item, x: ox, y: oy }) => {
+            item.x = ox + dx;
+            item.y = oy + dy;
+          });
+        }
         renderComposite();
         return;
       }
@@ -3317,21 +3414,23 @@
       // Smooth Brush / Eraser and square-interpolated Pencil
       if (currentTool === 'brush' || currentTool === 'pencil' || currentTool === 'eraser') {
         const lCtx = getActiveCtx();
+        const sCtx = strokeOverlayCanvas ? strokeOverlayCanvas.getContext('2d') : null;
         if (currentTool === 'pencil') {
           const s = Math.max(1, Math.round(brushSize));
           const dist = Math.hypot(x - lastX, y - lastY);
           const steps = Math.max(1, Math.ceil(dist / Math.max(1, s * 0.25)));
-          lCtx.save();
-          lCtx.fillStyle = color;
-          lCtx.globalAlpha = opacity;
-          lCtx.globalCompositeOperation = 'source-over';
+          const targetCtx = sCtx || lCtx;
+          targetCtx.save();
+          targetCtx.fillStyle = color;
+          targetCtx.globalAlpha = opacity;
+          if (!sCtx) targetCtx.globalCompositeOperation = 'source-over';
           for (let i = 1; i <= steps; i++) {
             const t = i / steps;
             const px = lastX + (x - lastX) * t;
             const py = lastY + (y - lastY) * t;
-            lCtx.fillRect(Math.round(px - s / 2), Math.round(py - s / 2), s, s);
+            targetCtx.fillRect(Math.round(px - s / 2), Math.round(py - s / 2), s, s);
           }
-          lCtx.restore();
+          targetCtx.restore();
           lastX = x;
           lastY = y;
           renderComposite();
@@ -3339,18 +3438,19 @@
         }
         const midX = (lastX + x) / 2;
         const midY = (lastY + y) / 2;
-        lCtx.save();
-        lCtx.lineCap = 'round';
-        lCtx.lineJoin = 'round';
-        lCtx.lineWidth = brushSize;
-        lCtx.globalAlpha = opacity;
-        lCtx.globalCompositeOperation = currentTool === 'eraser' ? 'destination-out' : 'source-over';
-        lCtx.strokeStyle = color;
-        lCtx.beginPath();
-        lCtx.moveTo(lastMidX, lastMidY);
-        lCtx.quadraticCurveTo(lastX, lastY, midX, midY);
-        lCtx.stroke();
-        lCtx.restore();
+        const targetCtx = sCtx || lCtx;
+        targetCtx.save();
+        targetCtx.lineCap = 'round';
+        targetCtx.lineJoin = 'round';
+        targetCtx.lineWidth = brushSize;
+        targetCtx.globalAlpha = opacity;
+        if (!sCtx) targetCtx.globalCompositeOperation = currentTool === 'eraser' ? 'destination-out' : 'source-over';
+        targetCtx.strokeStyle = color;
+        targetCtx.beginPath();
+        targetCtx.moveTo(lastMidX, lastMidY);
+        targetCtx.quadraticCurveTo(lastX, lastY, midX, midY);
+        targetCtx.stroke();
+        targetCtx.restore();
         lastMidX = midX;
         lastMidY = midY;
         lastX = x;
@@ -3400,6 +3500,7 @@
 
       if (currentTool === 'moveLayer') {
         snapshotBeforeAction = null;
+        moveLayerStampedOrigins = null;
         saveHistory();
         return;
       }
@@ -3415,6 +3516,32 @@
 
       if (currentTool === 'brush' || currentTool === 'pencil' || currentTool === 'eraser') {
         oCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+        if (strokeOverlayCanvas && activeStrokeTargetLayerId) {
+          bakeStrokeIntoStampedImages(strokeOverlayCanvas, activeStrokeTargetLayerId);
+          const targetLayer = layers.find(l => l.id === activeStrokeTargetLayerId);
+          if (targetLayer) {
+            // Draw only the parts of the new stroke that are OUTSIDE stamped images on this layer
+            const masked = document.createElement('canvas');
+            masked.width = strokeOverlayCanvas.width;
+            masked.height = strokeOverlayCanvas.height;
+            const mCtx = masked.getContext('2d');
+            mCtx.drawImage(strokeOverlayCanvas, 0, 0);
+            mCtx.globalCompositeOperation = 'destination-out';
+            for (let i = 0; i < stampedImages.length; i++) {
+              const item = stampedImages[i];
+              if (item.layerId && item.layerId !== activeStrokeTargetLayerId) continue;
+              mCtx.save();
+              mCtx.translate(item.x + item.w / 2, item.y + item.h / 2);
+              mCtx.rotate(item.angle || 0);
+              mCtx.fillRect(-item.w / 2, -item.h / 2, item.w, item.h);
+              mCtx.restore();
+            }
+            targetLayer.canvas.getContext('2d').drawImage(masked, 0, 0);
+          }
+          strokeOverlayCanvas = null;
+          activeStrokeTargetLayerId = null;
+          renderComposite();
+        }
         saveHistory();
       }
     }
@@ -3438,7 +3565,9 @@
     });
     if (clearBtn) {
       clearBtn.addEventListener('click', () => {
+        if (placedImage) cancelPlacedImage();
         getActiveCtx().clearRect(0, 0, mainCanvas.width, mainCanvas.height);
+        stampedImages = stampedImages.filter(item => item.layerId && item.layerId !== activeLayerId);
         renderComposite();
         saveHistory();
       });
@@ -3626,6 +3755,87 @@
         e.preventDefault();
         createTab();
         return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'c') {
+        if (placedImage) {
+          e.preventDefault();
+          clipboardItem = clonePlacedImageState(placedImage);
+          return;
+        }
+        if (selection && selection.imgCanvas) {
+          e.preventDefault();
+          const dataUrl = selection.imgCanvas.toDataURL('image/png');
+          clipboardItem = {
+            src: dataUrl,
+            x: selection.x,
+            y: selection.y,
+            w: selection.w,
+            h: selection.h,
+            angle: 0,
+            flipH: 1,
+            flipV: 1,
+            isText: false,
+            text: '',
+            fontSize: 42,
+            color,
+            opacity,
+            layerBackupDataUrl: null,
+            original: { src: dataUrl, w: selection.w, h: selection.h }
+          };
+          return;
+        }
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'v') {
+        if (clipboardItem) {
+          e.preventDefault();
+          if (placedImage) commitPlacedImage(true);
+          if (selection) commitSelection(true);
+          const snap = clipboardItem;
+          const img = new Image();
+          img.onload = () => {
+            const offset = 24;
+            const nx = Math.min(mainCanvas.width - snap.w, Math.max(0, snap.x + offset));
+            const ny = Math.min(mainCanvas.height - snap.h, Math.max(0, snap.y + offset));
+            clipboardItem = { ...snap, x: nx, y: ny };
+            placedImage = {
+              img,
+              x: nx,
+              y: ny,
+              w: snap.w,
+              h: snap.h,
+              angle: snap.angle || 0,
+              flipH: snap.flipH || 1,
+              flipV: snap.flipV || 1,
+              isText: !!snap.isText,
+              text: snap.text || '',
+              fontSize: snap.fontSize || 42,
+              color: snap.color || color,
+              opacity: snap.opacity ?? opacity,
+              layerBackupDataUrl: null,
+              original: snap.original ? { ...snap.original } : { src: snap.src, w: snap.w, h: snap.h }
+            };
+            isCroppingImage = false;
+            isDeformCrop = false;
+            cropRect = null;
+            cropQuad = null;
+            cropLasso = [];
+            if (cropImageBtn) cropImageBtn.textContent = 'Crop';
+            if (deformCropBtn) {
+              deformCropBtn.style.display = 'none';
+              deformCropBtn.classList.remove('btn-primary');
+            }
+            if (imageActionHint) {
+              imageActionHint.textContent = 'Drag to move • Corners to resize • Top knob to rotate';
+            }
+            updateEditTextButtonVisibility();
+            if (imageActionBar) imageActionBar.classList.add('open');
+            selectTool('placeImage');
+            drawPlacedImageOverlay();
+            resetImageHistory();
+          };
+          img.src = snap.src;
+          return;
+        }
       }
       if (key === 'b') selectTool('brush');
       else if (key === 'p') selectTool('pencil');
