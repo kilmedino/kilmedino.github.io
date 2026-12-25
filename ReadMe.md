@@ -2,7 +2,7 @@
 
 A simple, lightweight drawing app that runs in a single HTML file—no installs or servers needed.
 
-# Features
+**Features**
 
 Drawing tools — brush, pixel-style pencil, eraser (with live circular cursor), paint bucket fill, and eyedropper color picker
 
@@ -30,7 +30,7 @@ saving — export as .png with whatever name you want, or save/load .kilmepls fi
 
 undo/redo & zoom — up to 500 undo steps per tab (plus dedicated undo/redo for active images/text) and 25% to 400% zoom
 
-# How to use it
+**How to use it**
 
 Open index.html in any modern web browser.
 
