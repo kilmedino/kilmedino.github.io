@@ -1417,6 +1417,7 @@
     let history = [];
     let historyIndex = -1;
     let hasUnsavedChanges = false;
+    let pendingCloseTabId = null;
 
     function updateUndoRedoButtons() {
       if (placedImage && currentTool === 'placeImage') {
@@ -1906,13 +1907,20 @@
           closeBtn.textContent = '×';
           closeBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            const idx = tabs.findIndex(t => t.id === tab.id);
-            tabs.splice(idx, 1);
-            if (activeTabId === tab.id) {
-              switchToTab(tabs[Math.max(0, idx - 1)].id);
-            } else {
-              renderTabs();
+            const isActive = tab.id === activeTabId;
+            const tabHistoryIdx = isActive ? historyIndex : (tab.historyIndex ?? 0);
+            const tabStampedCount = isActive
+              ? stampedImages.length
+              : (Array.isArray(tab.stampedImages) ? tab.stampedImages.length : 0);
+            const hasPlaced = isActive && !!placedImage;
+            const hasContent = tabHistoryIdx > 0 || tabStampedCount > 0 || hasPlaced;
+
+            if (hasContent && unsavedModal) {
+              pendingCloseTabId = tab.id;
+              unsavedModal.style.display = 'flex';
+              return;
             }
+            closeTabById(tab.id);
           });
           el.appendChild(closeBtn);
         }
@@ -1921,6 +1929,39 @@
           if (tab.id !== activeTabId) switchToTab(tab.id);
         });
         tabsBar.insertBefore(el, addTabBtn);
+      });
+    }
+
+    function closeTabById(tabId) {
+      const idx = tabs.findIndex(t => t.id === tabId);
+      if (idx === -1) return;
+      tabs.splice(idx, 1);
+      if (activeTabId === tabId) {
+        switchToTab(tabs[Math.max(0, idx - 1)].id);
+      } else {
+        renderTabs();
+      }
+    }
+
+    if (unsavedCancelBtn) {
+      unsavedCancelBtn.addEventListener('click', () => {
+        pendingCloseTabId = null;
+        if (unsavedModal) unsavedModal.style.display = 'none';
+      });
+    }
+    if (unsavedDiscardBtn) {
+      unsavedDiscardBtn.addEventListener('click', () => {
+        const idToClose = pendingCloseTabId;
+        pendingCloseTabId = null;
+        if (unsavedModal) unsavedModal.style.display = 'none';
+        if (idToClose) closeTabById(idToClose);
+      });
+    }
+    if (unsavedSaveBtn) {
+      unsavedSaveBtn.addEventListener('click', () => {
+        pendingCloseTabId = null;
+        if (unsavedModal) unsavedModal.style.display = 'none';
+        openSaveProjectModal();
       });
     }
 
@@ -3602,6 +3643,10 @@
       else if ((key === 'delete' || key === 'backspace') && placedImage && isCroppingImage) {
         e.preventDefault();
         applyImageCrop();
+      }
+      else if ((key === 'delete' || key === 'backspace') && placedImage && !isCroppingImage) {
+        e.preventDefault();
+        cancelPlacedImage();
       }
       else if ((key === 'delete' || key === 'backspace') && selection) {
         e.preventDefault();
