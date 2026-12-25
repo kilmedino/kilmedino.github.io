@@ -599,12 +599,11 @@
       flex-wrap: wrap;
       justify-content: center;
       max-width: 96vw;
-      transition: top 0.18s ease, bottom 0.18s ease;
+      transition: opacity 0.18s ease;
     }
 
-    .image-action-bar.at-top {
-      top: 102px;
-      bottom: auto;
+    .image-action-bar.dimmed {
+      opacity: 0.5;
     }
 
     .image-action-bar.open {
@@ -2428,19 +2427,24 @@
 
     function updateImageActionBarPosition() {
       if (!imageActionBar || !placedImage || !imageActionBar.classList.contains('open')) return;
-      if (!isCroppingImage) {
-        imageActionBar.classList.remove('at-top');
-        return;
-      }
-      const rect = mainCanvas.getBoundingClientRect();
-      const scaleY = rect.height / mainCanvas.height;
-      const imgBottomScreen = rect.top + (placedImage.y + placedImage.h) * scaleY;
-      const barTopDefault = window.innerHeight - 96;
-      if (imgBottomScreen >= barTopDefault) {
-        imageActionBar.classList.add('at-top');
-      } else {
-        imageActionBar.classList.remove('at-top');
-      }
+      const barRect = imageActionBar.getBoundingClientRect();
+      const canvasRect = mainCanvas.getBoundingClientRect();
+      const scaleX = canvasRect.width / mainCanvas.width;
+      const scaleY = canvasRect.height / mainCanvas.height;
+
+      const imgLeft = canvasRect.left + placedImage.x * scaleX;
+      const imgRight = canvasRect.left + (placedImage.x + placedImage.w) * scaleX;
+      const imgTop = canvasRect.top + placedImage.y * scaleY;
+      const imgBottom = canvasRect.top + (placedImage.y + placedImage.h) * scaleY;
+
+      const margin = 16;
+      const overlaps =
+        imgRight >= barRect.left - margin &&
+        imgLeft <= barRect.right + margin &&
+        imgBottom >= barRect.top - margin &&
+        imgTop <= barRect.bottom + margin;
+
+      imageActionBar.classList.toggle('dimmed', overlaps);
     }
 
     function drawPlacedImageOverlay() {
@@ -2607,7 +2611,7 @@
       oCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
       if (imageActionBar) {
         imageActionBar.classList.remove('open');
-        imageActionBar.classList.remove('at-top');
+        imageActionBar.classList.remove('dimmed');
       }
       if (shouldSave) saveHistory();
       if (currentTool === 'placeImage') selectTool('moveLayer');
@@ -2642,7 +2646,7 @@
       oCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
       if (imageActionBar) {
         imageActionBar.classList.remove('open');
-        imageActionBar.classList.remove('at-top');
+        imageActionBar.classList.remove('dimmed');
       }
       if (currentTool === 'placeImage') selectTool('moveLayer');
     }
@@ -3575,6 +3579,11 @@
         e.preventDefault();
         if (placedImage && currentTool === 'placeImage') restoreImageHistory(imageHistoryIndex + 1);
         else restoreHistory(historyIndex + 1);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'm') {
+        e.preventDefault();
+        createTab();
         return;
       }
       if (key === 'b') selectTool('brush');
