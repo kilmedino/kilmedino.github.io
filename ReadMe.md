@@ -1,79 +1,41 @@
 # kilmepls draws :3
 
-A simple, lightweight drawing app built in a single index.html file. just open it in your browser and start drawing, no installs or servers needed.
+A simple, lightweight drawing app that runs in a single HTML file—no installs or servers needed.
 
-What it has?
+# Features
 
-layers — add, delete, rename (click or double-click the layer name text), hide/show, and drag them around to reorder
+Drawing tools — brush, pixel-style pencil, eraser (with live circular cursor), paint bucket fill, and eyedropper color picker
 
-tabs — draw on multiple canvases at once and double-click tabs to rename them
+shapes — line, rectangle, circle, triangle, and star with optional fill toggle
 
-tools — brush (smooth curves), pencil (crisp squares), eraser (with a circle cursor), color picker, and paint bucket fill
+layers & tabs — multiple tabs (Ctrl+M for a new tab, double-click to rename) and full layer management (add, delete, reorder by dragging, hide/show, rename)
 
-shapes — line, rect, circle, triangle, and a star that previews size/direction as you drag it. also has a fill toggle and icons that match your picked color
+independent images & text — upload images or add editable text that stay independent from your drawings underneath:
 
-move stuff — cut & move an area, or move the whole layer
+move, resize, rotate, flip, crop (rectangle or freehand deform), and restore back to the original
 
-text & images — add text or drop in images from your device, resize/flip freely with no limit, rotate, crop, and the floating action bar fades to 50% opacity when you get near it
+painting on top of an image on the same layer automatically saves those strokes onto the image without duplicating or erasing what's underneath
 
-draggable toolbar — you can drag the tool buttons around to reorder them however you want (theres a reset button too)
+double-click a stamped image or text with Move Whole Layer (V) to reopen and edit it with all your painted strokes intact
 
-click-to-edit numbers — click the size, opacity, zoom, or hex color values to type exact numbers
+copy & paste — press Ctrl+C on any selected image, text, or Cut & Move (M) area selection, then Ctrl+V to paste it as a movable, editable image
 
-colors — 12 preset swatches ordered from black to white, plus pickers for your brush and background color (or remove the bg for transparency)
+move tools — Cut & Move (M) for moving/deleting selected areas, and Move Whole Layer (V) to shift a layer's drawings together with all stamped images and text on that layer
+
+clear — clears the active layer's drawings, all stamped images/text on that layer, and any active floating image/text
+
+draggable toolbar — drag and drop tools on the left toolbar to reorder them (saved in localStorage), with a Reset button at the bottom
 
 saving — export as .png with whatever name you want, or save/load .kilmepls files to keep all your layers, images, and text. closing a tab with any drawings, text, or images pops up a confirmation warning so you don't accidentally lose your work
 
-undo/redo & zoom — up to 120 undo steps per tab and 25% to 400% zoom
+undo/redo & zoom — up to 500 undo steps per tab (plus dedicated undo/redo for active images/text) and 25% to 400% zoom
 
-How to use it?
+# How to use it
 
-just double-click index.html to open it in any browser.
+Open index.html in any modern web browser.
 
-keyboard shortcuts
+pick a tool from the left toolbar (or use keyboard shortcuts like B, P, E, G, I, M, V).
 
-B - Brush
+use the right panel to change colors, brush size, opacity, background color, and manage layers.
 
-P - Pencil
-
-E - Eraser
-
-G - Fill Bucket
-
-I - Color Picker
-
-M - Cut & Move (Area)
-
-V - Move Whole Layer
-
-L - Line
-
-R - Rectangle
-
-C - Circle
-
-T - Triangle
-
-S - Star
-
-Ctrl + Z - Undo
-
-Ctrl + Y / Ctrl + Shift + Z - Redo
-
-Ctrl + M - New Tab
-
-Ctrl + 0 - Reset Zoom (100%)
-
-Ctrl + Delete - Clear Active Layer
-
-Enter - Stamp Placed Image
-
-Esc - Unselect / Stamp Placed Image or Selection (exits crop mode first)
-
-Delete / Backspace - Delete Selection or Selected Image/Text
-
-files
-
-index.html — the entire web (HTML)
-
-README.md — this file
+click Save Project to keep working later (.kilmepls) or Save PNG to export your drawing.
